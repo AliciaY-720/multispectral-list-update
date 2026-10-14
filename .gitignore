@@ -2,3 +2,5 @@ data/
 *.npy
 __pycache__/
 .vscode/
+results/*
+!results/.gitkeep

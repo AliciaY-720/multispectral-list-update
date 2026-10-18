@@ -1,3 +1,10 @@
+"""Measure local repeat structure across fixed scene crops.
+
+This script checks whether different linearization orders preserve the original
+crop and whether nearby values repeat frequently enough to suggest a good
+candidate ordering for later compression or MTF analysis.
+"""
+
 from pathlib import Path
 import numpy as np
 
@@ -9,10 +16,7 @@ WINDOWS = [16, 64, 256, 1024]
 
 
 def recent_repeat_rate(sequence, window):
-    """
-    Fraction of requests whose same symbol appeared within the previous
-    `window` requests.
-    """
+    """Fraction of values whose same symbol appeared recently in the stream."""
     last_seen = {}
     repeats = 0
 
@@ -28,12 +32,7 @@ def recent_repeat_rate(sequence, window):
 
 
 def get_crop_positions(height, width, crop_size):
-    """
-    Return 9 fixed crop locations:
-    top-left, top-center, top-right,
-    mid-left, center, mid-right,
-    bottom-left, bottom-center, bottom-right.
-    """
+    """Return the nine fixed crop locations used for the scene analysis."""
     half = crop_size // 2
 
     return {
@@ -77,10 +76,12 @@ def get_crop_positions(height, width, crop_size):
 
 
 def analyze_crop(crop, name, row_start, col_start):
+    """Print crop-level reconstruction and repeat statistics for one region."""
     bip = bip_linearize(crop)
     bsq = bsq_linearize(crop)
 
-    # Reconstruction checks
+    # Reconstruction checks ensure that each flattening is only a reordering of
+    # the original data, not a lossy transformation.
     bip_reconstructed = bip.reshape(crop.shape)
 
     bsq_reconstructed = (
@@ -95,7 +96,8 @@ def analyze_crop(crop, name, row_start, col_start):
     bip_exact = np.array_equal(crop, bip_reconstructed)
     bsq_exact = np.array_equal(crop, bsq_reconstructed)
 
-    # Basic statistics
+    # Basic statistics highlight whether the crop is locally repetitive or highly
+    # variable, which is a useful signal for later entropy/MTF comparisons.
     unique_values = len(np.unique(crop))
 
     bip_adjacent = np.mean(bip[1:] == bip[:-1])
@@ -142,6 +144,7 @@ def analyze_crop(crop, name, row_start, col_start):
 
 
 def main():
+    """Analyze all nine fixed crop positions for a single multispectral scene."""
     npy_path = Path(
         "data/scene19_position06_view01_ms.npy"
     )

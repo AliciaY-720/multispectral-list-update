@@ -1,4 +1,12 @@
 
+"""Benchmark BIP and BSQ traversals on nine fixed scene crops.
+
+This experiment mirrors the earlier locality study but outputs a compact CSV so
+multiple crop locations can be compared side by side.  The script intentionally
+keeps the crop layout and output format stable while focusing on lossless MTF
+reconstruction and rank compactness.
+"""
+
 from pathlib import Path
 import csv
 import numpy as np

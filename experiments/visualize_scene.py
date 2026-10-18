@@ -1,3 +1,12 @@
+"""Create visualization plots for multispectral scene data.
+
+This script generates grayscale channel previews, a mean-channel image,
+a pseudo-RGB composite, and a visualization of the nine fixed pilot crops.
+
+The pseudo-RGB composite is for visualization only and does not represent
+a true RGB reconstruction. These figures are not used for numerical analysis.
+"""
+
 from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
@@ -5,10 +14,7 @@ from matplotlib.patches import Rectangle
 
 
 def normalize_for_display(img, low=1, high=99):
-    """
-    Percentile-based normalization for visualization.
-    This avoids a few very bright/dark pixels dominating the display range.
-    """
+    """Scale the image to a fixed percentile range for plotting."""
     img = img.astype(np.float32)
 
     lo = np.percentile(img, low)
@@ -22,9 +28,7 @@ def normalize_for_display(img, low=1, high=99):
 
 
 def show_all_channels(data, save_path):
-    """
-    Save all 16 channels as a 4x4 grayscale grid.
-    """
+    """Write a 4x4 panel containing every spectral channel as grayscale."""
     fig = plt.figure(figsize=(12, 12))
 
     for i in range(data.shape[2]):
@@ -42,10 +46,7 @@ def show_all_channels(data, save_path):
 
 
 def show_mean_image(data, save_path):
-    """
-    Average all spectral channels to create a simple grayscale visualization.
-    This is only for visually checking the scene.
-    """
+    """Average the spectral channels and save the resulting grayscale scene."""
     mean_img = data.mean(axis=2)
     mean_img = normalize_for_display(mean_img)
 
@@ -62,13 +63,7 @@ def show_mean_image(data, save_path):
 
 
 def show_pseudo_rgb(data, save_path, channels=(0, 5, 10)):
-    """
-    Create a pseudo-RGB visualization using three selected channels.
-
-    Note:
-    This is NOT necessarily natural RGB.
-    It is only a visualization using three multispectral channels.
-    """
+    """Create a pseudo-RGB composite from three selected multispectral bands."""
     r = normalize_for_display(data[:, :, channels[0]])
     g = normalize_for_display(data[:, :, channels[1]])
     b = normalize_for_display(data[:, :, channels[2]])
@@ -88,6 +83,7 @@ def show_pseudo_rgb(data, save_path, channels=(0, 5, 10)):
 
 
 def get_crop_positions(height, width, crop_size=32):
+    """Return the 3x3 grid of crop origin locations used in the pilot."""
     half = crop_size // 2
 
     return {
@@ -104,10 +100,7 @@ def get_crop_positions(height, width, crop_size=32):
 
 
 def show_pseudo_rgb_with_crops(data, save_path, channels=(14, 7, 2), crop_size=32):
-    """
-    Create a pseudo-RGB preview and mark the 9 crop locations
-    used in the locality pilot experiment.
-    """
+    """Overlay the nine fixed crop boxes on a pseudo-RGB scene preview."""
     r = normalize_for_display(data[:, :, channels[0]])
     g = normalize_for_display(data[:, :, channels[1]])
     b = normalize_for_display(data[:, :, channels[2]])
@@ -159,9 +152,8 @@ def show_pseudo_rgb_with_crops(data, save_path, channels=(14, 7, 2), crop_size=3
 
 
 def main():
-    # --------------------------------------------------
+    """Generate the scene validation outputs and print their saved locations."""
     # Change only this path when testing another image.
-    # --------------------------------------------------
     npy_path = Path(
         "data/scene28_position06_view01_ms.npy"
     )
@@ -169,9 +161,7 @@ def main():
     results_dir = Path("results")
     results_dir.mkdir(exist_ok=True)
 
-    # --------------------------------------------------
-    # Load data
-    # --------------------------------------------------
+    # Load the multispectral scene for visualization.
     data = np.load(npy_path)
 
     print("File:", npy_path.name)
@@ -180,7 +170,7 @@ def main():
     print("Min:", data.min())
     print("Max:", data.max())
 
-    # Basic sanity check
+    # Basic sanity check.
     if data.ndim != 3:
         raise ValueError(
             f"Expected a 3D multispectral array, but got shape {data.shape}"
@@ -192,14 +182,7 @@ def main():
             f"but found {data.shape[2]}"
         )
 
-    # --------------------------------------------------
-    # Use the full original filename stem so scene,
-    # position, and view are preserved.
-    #
-    # Example:
-    # scene01_position01_view01_ms.npy
-    # -> scene01_position01_view01_ms
-    # --------------------------------------------------
+    # Use the original filename stem so scene identity is preserved in output.
     stem = npy_path.stem
 
     all_channels_path = (
@@ -218,9 +201,7 @@ def main():
         results_dir / f"{stem}_pilot_crops.png"
     )
 
-    # --------------------------------------------------
-    # Generate visualizations
-    # --------------------------------------------------
+    # Generate each visualization and save it to the results directory.
     show_all_channels(
         data,
         all_channels_path
@@ -244,9 +225,6 @@ def main():
         crop_size=32
     )
 
-    # --------------------------------------------------
-    # Report saved files
-    # --------------------------------------------------
     print("\nSaved visualizations:")
 
     print(

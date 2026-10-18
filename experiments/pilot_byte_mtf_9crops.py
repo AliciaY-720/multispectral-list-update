@@ -7,8 +7,11 @@ using a fixed initial symbol ordering.
 
 The combined high/low byte cost is normalized per original uint16 sample.
 All reported logarithmic costs are experimental proxies, not actual bitrates.
+
+The input image is selected from the command line.
 """
 
+import argparse
 from pathlib import Path
 import csv
 import numpy as np
@@ -19,8 +22,24 @@ from src.representation import split_uint16, merge_uint16
 
 
 # Change this path when evaluating a different image.
-NPY_PATH = Path("data/scene02_position06_view01_ms.npy")
 CROP_SIZE = 32
+
+def parse_args():
+    """Parse the input image path from the command line."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Evaluate direct uint16 and split-byte MTF costs "
+            "on nine fixed multispectral crops."
+        )
+    )
+
+    parser.add_argument(
+        "image",
+        type=Path,
+        help="Path to the input multispectral .npy file.",
+    )
+
+    return parser.parse_args()
 
 
 def get_crop_locations(height, width, crop_size):
@@ -77,7 +96,13 @@ def evaluate_mtf(data, linearize, alphabet_size):
 
 def main():
     """Compare both traversals and representations for all nine crops."""
-    data = np.load(NPY_PATH)
+    args = parse_args()
+    npy_path = args.image
+
+    if not npy_path.is_file():
+        raise FileNotFoundError(f"Input file not found: {npy_path}")
+
+    data = np.load(npy_path)
 
     if data.dtype != np.uint16 or data.ndim != 3:
         raise ValueError("Expected a 3D uint16 multispectral array")
@@ -125,7 +150,7 @@ def main():
             ) / direct_cost
 
             results.append({
-                "scene": NPY_PATH.stem,
+                "scene": npy_path.stem,
                 "crop": crop_name,
                 "traversal": traversal_name,
                 "requests": crop.size,
@@ -154,7 +179,7 @@ def main():
     output_dir.mkdir(exist_ok=True)
 
     output_path = (
-        output_dir / f"{NPY_PATH.stem}_byte_mtf_9crops.csv"
+        output_dir / f"{npy_path.stem}_byte_mtf_9crops.csv"
     )
 
     with output_path.open(

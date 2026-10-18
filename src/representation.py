@@ -12,7 +12,7 @@ import numpy as np
 def split_uint16(data: np.ndarray):
     """Split a uint16 array into high and low uint8 arrays.
 
-    The high byte contains bits 8–15, while the low byte contains bits 0–7.
+    The high byte contains bits 8-15, while the low byte contains bits 0-7.
     Both outputs preserve the shape of the input array.
 
     Args:

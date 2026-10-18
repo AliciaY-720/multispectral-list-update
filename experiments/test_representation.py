@@ -14,7 +14,7 @@ from src.representation import split_uint16, merge_uint16
 
 # Use the same scene and top-left crop as the initial MTF pilot.
 data = np.load(
-    Path("data/scene19_position06_view01_ms.npy")
+    Path("data/scene21_position13_view01_ms.npy")
 )
 crop = data[:32, :32, :]
 

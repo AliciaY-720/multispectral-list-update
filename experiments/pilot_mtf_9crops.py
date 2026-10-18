@@ -17,7 +17,7 @@ from src.list_update import mtf_encode_fast, mtf_decode_fast
 # Quick pilot test: compare BIP vs. BSQ on the same nine fixed crops
 # extracted from one multispectral scene.
 
-npy_path = Path("data/scene19_position06_view01_ms.npy")
+npy_path = Path("data/scene22_position06_view01_ms.npy")
 crop_size = 32
 
 # Load the scene and the image dimensions used to define crop positions.

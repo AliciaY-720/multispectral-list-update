@@ -86,8 +86,13 @@ def evaluate_mtf(data, linearize, alphabet_size):
 
     positions = np.asarray(encoded, dtype=np.int64)
 
+    # Compare two logarithmic cost proxies.
+    # log2(rank + 1) assigns zero cost to rank 0.
+    # log2(rank + 2) assigns at least one unit of cost to every request.
+    # Neither metric represents an actual entropy-coded bitrate.
     return {
         "avg_log_cost": float(np.mean(np.log2(positions + 1))),
+        "avg_log_cost_plus2": float(np.mean(np.log2(positions + 2))),
         "avg_position": float(np.mean(positions)),
         "p_lt_16": float(np.mean(positions < 16)),
         "p_lt_256": float(np.mean(positions < 256)),
@@ -144,6 +149,17 @@ def main():
             low_cost = low_result["avg_log_cost"]
             split_cost = high_cost + low_cost
 
+            # Alternative proxy: each MTF request has a minimum cost of one.
+            direct_cost_plus2 = direct["avg_log_cost_plus2"]
+            split_cost_plus2 = (
+                high_result["avg_log_cost_plus2"]
+                + low_result["avg_log_cost_plus2"]
+            )
+
+            reduction_plus2_pct = 100 * (
+                direct_cost_plus2 - split_cost_plus2
+            ) / direct_cost_plus2
+
             difference = split_cost - direct_cost
             reduction_pct = 100 * (
                 direct_cost - split_cost
@@ -163,13 +179,15 @@ def main():
                 "high_p_lt_16": high_result["p_lt_16"],
                 "low_p_lt_16": low_result["p_lt_16"],
                 "exact_reconstruction": True,
+                "direct_log_cost_plus2": direct_cost_plus2,
+                "split_log_cost_plus2": split_cost_plus2,
+                "reduction_plus2_pct": reduction_plus2_pct,
             })
 
             print(
                 f"{crop_name:15s} {traversal_name:3s} "
-                f"direct={direct_cost:.4f} "
-                f"split={split_cost:.4f} "
-                f"change={reduction_pct:+.2f}% "
+                f"log+1={reduction_pct:+.2f}% "
+                f"log+2={reduction_plus2_pct:+.2f}% "
                 f"exact=True",
                 flush=True,
             )

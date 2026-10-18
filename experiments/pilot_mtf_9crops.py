@@ -6,7 +6,7 @@ multiple crop locations can be compared side by side.  The script intentionally
 keeps the crop layout and output format stable while focusing on lossless MTF
 reconstruction and rank compactness.
 """
-
+import argparse
 from pathlib import Path
 import csv
 import numpy as np
@@ -17,10 +17,24 @@ from src.list_update import mtf_encode_fast, mtf_decode_fast
 # Quick pilot test: compare BIP vs. BSQ on the same nine fixed crops
 # extracted from one multispectral scene.
 
-npy_path = Path("data/scene22_position06_view01_ms.npy")
-crop_size = 32
+# Select the input multispectral image from the command line.
+parser = argparse.ArgumentParser(
+    description="Evaluate BIP and BSQ MTF costs across nine fixed crops."
+)
 
-# Load the scene and the image dimensions used to define crop positions.
+parser.add_argument(
+    "image",
+    type=Path,
+    help="Path to the input multispectral .npy file.",
+)
+
+args = parser.parse_args()
+npy_path = args.image
+
+if not npy_path.is_file():
+    raise FileNotFoundError(f"Input file not found: {npy_path}")
+
+crop_size = 32
 data = np.load(npy_path)
 h, w, c = data.shape
 

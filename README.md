@@ -12,10 +12,10 @@ Current work focuses on comparing:
 
 The list-update algorithms planned for evaluation include:
 
-- **Move-to-Front (MTF)**
-- **Timestamp**
+- **Move-to-Front (MTF)** — implemented and tested
+- **Timestamp** — planned
 
-The current pilot experiments use the published 16-channel multispectral dataset and analyze exact-symbol recurrence before implementing the full list-update compression pipeline.
+The current pilot experiments use the published 16-channel multispectral dataset and analyze exact-symbol recurrence and MTF rank distributions. The full compression pipeline, including entropy coding, is not yet implemented.
 
 ---
 
@@ -28,6 +28,8 @@ multispectral-list-update/
 ├── experiments/
 │   ├── __init__.py
 │   ├── pilot_linearization.py
+│   ├── pilot_mtf.py
+│   ├── pilot_mtf_9crops.py
 │   └── visualize_scene.py
 ├── results/
 │   └── .gitkeep
@@ -46,6 +48,10 @@ multispectral-list-update/
 
 Contains the current BSQ and BIP linearization functions.
 
+#### `src/list_update.py`
+
+Contains reference and Fenwick-tree-based fast MTF encoders/decoders. The fast implementation uses the fixed initial symbol ordering `0, 1, ..., alphabet_size - 1`. Exact round-trip reconstruction has been verified for synthetic sequences and real multispectral crops.
+
 #### `experiments/pilot_linearization.py`
 
 Runs pilot experiments on fixed `32 × 32 × 16` crops from a multispectral image.
@@ -58,6 +64,14 @@ For each crop, it currently reports:
 - repeat-within-window rates for windows 16, 64, 256, and 1024
 
 These repeat-within-window measurements are currently used only as preliminary locality diagnostics. They are not the final MTF/Timestamp evaluation metrics.
+
+#### `experiments/pilot_mtf.py`
+
+Evaluates fast MTF on a single `32 × 32 × 16` crop with BIP and BSQ traversal. Reports exact reconstruction, average MTF position, mean `log2(position + 1)`, and rank frequencies.
+
+#### `experiments/pilot_mtf_9crops.py`
+
+Compares fast MTF on nine fixed crops using BIP and BSQ and saves crop-level results to a CSV in `results/`. Each crop/traversal starts from the same fresh initial MTF list.
 
 #### `experiments/visualize_scene.py`
 
@@ -158,6 +172,26 @@ Then run again:
 ```bash
 python -m experiments.pilot_linearization
 ```
+
+---
+
+## Run the MTF Pilot Experiments
+
+From the repository root, run the single-crop experiment:
+
+```bash
+python -m experiments.pilot_mtf
+```
+
+Or run the nine-crop comparison:
+
+```bash
+python -m experiments.pilot_mtf_9crops
+```
+
+Both scripts currently use `scene19_position06_view01_ms.npy`; edit `npy_path` inside the corresponding script to select another file. The nine-crop script writes a scene-specific CSV under `results/`, which is ignored by Git.
+
+MTF ranks and their logarithmic cost are diagnostic measures, **not actual compressed bit rates**. Both scripts verify exact MTF decoding.
 
 ---
 
@@ -269,7 +303,7 @@ top_left
 top_center
 top_right
 mid_left
-center
+mid_center
 mid_right
 bottom_left
 bottom_center
@@ -290,7 +324,7 @@ so each linearized sequence contains:
 
 These small crops are currently used for pilot analysis, debugging, and validating the sequence construction.
 
-They are **not intended to be the final evaluation size**.
+They are **not intended to be the final evaluation size**. For the current nine-crop MTF experiment, each crop/traversal is encoded independently with a fresh initial list.
 
 ---
 
@@ -318,9 +352,21 @@ high byte + low byte
 
 This remains lossless because the original `uint16` value can be reconstructed exactly from the two bytes.
 
-The high byte is expected to have stronger locality, while the low byte may behave more like noise.
+The high byte may have stronger locality, while the low byte may behave more like noise. This remains a hypothesis to test.
 
 This is currently an experimental extension and is not yet part of the main pipeline.
+
+---
+
+## Current MTF Pilot Results and Limitations
+
+The project now includes a reference MTF implementation and a faster Fenwick-tree-based encoder/decoder. The fast implementation returns 0-based MTF positions and has passed exact reconstruction checks on synthetic sequences and real multispectral crops.
+
+Current pilot metrics include average rank, mean `log2(position + 1)`, and the fraction of ranks below selected thresholds. The logarithmic metric is a **cost proxy**, not a measured encoding bit rate.
+
+For `scene19_position06_view01_ms.npy`, BSQ had a lower mean `log2(position + 1)` than BIP in all nine tested `32 × 32 × 16` crops. All 18 BIP/BSQ MTF round trips reconstructed exactly.
+
+These observations are limited to this scene, crop size, initial-list setup, and direct `uint16` representation. Without an entropy-coding stage, we cannot yet claim that BSQ produces smaller compressed files.
 
 ---
 
@@ -343,23 +389,22 @@ MTF
 Timestamp
 ```
 
-The project will evaluate actual list positions and compression-related costs, rather than relying only on the current repeat-within-window pilot measurements.
+The project now evaluates actual MTF positions in addition to repeat-within-window measurements. Further work will add Timestamp, alternative traversals and representations, entropy coding, and actual compressed-size evaluation.
 
 ---
 
 ## Planned Next Steps
 
-- Implement MTF
 - Implement Timestamp
-- Record actual list positions / access costs
+- Extend MTF rank and access-cost evaluation to more scenes
 - Add a 3D locality-preserving traversal
 - Compare traversal strategies across multiple scenes
-- Test direct `uint16` representation
-- Test high-byte / low-byte splitting as an optional extension
+- Compare direct `uint16` results with reversible high-byte / low-byte splitting
+- Explore alternative bit-depth representations, distinguishing lossy changes from reversible ones
 - Evaluate larger crops and possibly full-image sequences where practical
 - Add a fixed entropy-coding stage
-- Compare final compressed size
-- Measure runtime
+- Compare final compressed size and bit rate
+- Measure runtime and memory usage
 - Verify exact reconstruction of the full compression/decompression pipeline
 
 ---
@@ -387,6 +432,13 @@ Example pilot command:
 
 ```bash
 python -m experiments.pilot_linearization
+```
+
+Example MTF commands:
+
+```bash
+python -m experiments.pilot_mtf
+python -m experiments.pilot_mtf_9crops
 ```
 
 Example visualization command:

@@ -11,6 +11,7 @@ All reported logarithmic costs are experimental proxies, not actual bitrates.
 The input image is selected from the command line.
 """
 
+from src.metrics import empirical_entropy
 import argparse
 from pathlib import Path
 import csv
@@ -96,6 +97,9 @@ def evaluate_mtf(data, linearize, alphabet_size):
         "avg_position": float(np.mean(positions)),
         "p_lt_16": float(np.mean(positions < 16)),
         "p_lt_256": float(np.mean(positions < 256)),
+        # Estimate the zero-order entropy of the MTF rank distribution.
+        # This measures symbol-frequency uncertainty, not actual encoded file size.
+        "entropy": empirical_entropy(positions),
     }
 
 
@@ -149,6 +153,17 @@ def main():
             low_cost = low_result["avg_log_cost"]
             split_cost = high_cost + low_cost
 
+            # Each source sample generates one direct MTF rank or two byte ranks.
+            # Summing the byte-stream entropies gives an estimate per uint16 sample.
+            direct_entropy = direct["entropy"]
+            high_entropy = high_result["entropy"]
+            low_entropy = low_result["entropy"]
+            split_entropy = high_entropy + low_entropy
+
+            entropy_reduction_pct = 100 * (
+                direct_entropy - split_entropy
+            ) / direct_entropy
+
             # Alternative proxy: each MTF request has a minimum cost of one.
             direct_cost_plus2 = direct["avg_log_cost_plus2"]
             split_cost_plus2 = (
@@ -182,12 +197,18 @@ def main():
                 "direct_log_cost_plus2": direct_cost_plus2,
                 "split_log_cost_plus2": split_cost_plus2,
                 "reduction_plus2_pct": reduction_plus2_pct,
+                "direct_entropy": direct_entropy,
+                "high_entropy": high_entropy,
+                "low_entropy": low_entropy,
+                "split_entropy": split_entropy,
+                "entropy_reduction_pct": entropy_reduction_pct,
             })
 
             print(
                 f"{crop_name:15s} {traversal_name:3s} "
                 f"log+1={reduction_pct:+.2f}% "
                 f"log+2={reduction_plus2_pct:+.2f}% "
+                f"entropy={entropy_reduction_pct:+.2f}% "
                 f"exact=True",
                 flush=True,
             )

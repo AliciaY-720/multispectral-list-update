@@ -2,449 +2,201 @@
 
 Course project for **EECS 6111 Advanced Algorithms**.
 
-This project studies how different spatial-spectral linearization strategies affect locality and list-update compression for 16-channel multispectral images.
+This project investigates how spatial–spectral traversal, symbol representation, and online list-update transformations affect the compressibility of 16-channel multispectral images. The current implementation focuses on **Move-to-Front (MTF)**; **TIMESTAMP** and a 3D locality-preserving traversal are planned.
 
-Current work focuses on comparing:
-
-- **BSQ** (Band Sequential)
-- **BIP** (Band Interleaved by Pixel)
-- A locality-preserving **3D traversal** to be added later
-
-The list-update algorithms planned for evaluation include:
-
-- **Move-to-Front (MTF)** — implemented and tested
-- **Timestamp** — planned
-
-The current pilot experiments use the published 16-channel multispectral dataset and analyze exact-symbol recurrence and MTF rank distributions. The full compression pipeline, including entropy coding, is not yet implemented.
-
----
+**Current status (October 18, 2026):** BIP/BSQ traversal, fast and reference MTF implementations, reversible byte splitting, zero-order empirical entropy, channel-ordering pilots, and unified compression-baseline comparisons are implemented. A complete entropy encoder and compressed-file format are **not yet implemented**. Reported entropy values are estimates, not measured compressed file sizes.
 
 ## Repository Structure
 
 ```text
 multispectral-list-update/
-├── data/
-│   └── *.npy
+├── data/                         # Local .npy dataset files (Git ignored)
 ├── experiments/
 │   ├── __init__.py
 │   ├── pilot_linearization.py
+│   ├── visualize_scene.py
 │   ├── pilot_mtf.py
 │   ├── pilot_mtf_9crops.py
-│   └── visualize_scene.py
-├── results/
-│   └── .gitkeep
+│   ├── test_representation.py
+│   ├── pilot_byte_mtf.py
+│   ├── pilot_byte_mtf_9crops.py
+│   ├── compare_crop_statistics.py
+│   ├── test_entropy.py
+│   ├── pilot_channel_order.py
+│   ├── pilot_high_byte_order.py
+│   └── compare_baselines.py
+├── notes/
+│   └── preliminary_findings_2026-10-18.md
+├── results/                      # Local experiment outputs (Git ignored)
 ├── src/
 │   ├── __init__.py
 │   ├── linearization.py
 │   ├── list_update.py
+│   ├── representation.py
 │   └── metrics.py
 ├── .gitignore
 └── README.md
 ```
 
-### Main files
+The diagram lists the scripts used in the current research workflow. Research notes are versioned alongside the code; large datasets and generated results remain local.
 
-#### `src/linearization.py`
+## Setup
 
-Contains the current BSQ and BIP linearization functions.
-
-#### `src/list_update.py`
-
-Contains reference and Fenwick-tree-based fast MTF encoders/decoders. The fast implementation uses the fixed initial symbol ordering `0, 1, ..., alphabet_size - 1`. Exact round-trip reconstruction has been verified for synthetic sequences and real multispectral crops.
-
-#### `experiments/pilot_linearization.py`
-
-Runs pilot experiments on fixed `32 × 32 × 16` crops from a multispectral image.
-
-For each crop, it currently reports:
-
-- number of unique values
-- exact reconstruction check
-- adjacent exact-symbol repeat rate
-- repeat-within-window rates for windows 16, 64, 256, and 1024
-
-These repeat-within-window measurements are currently used only as preliminary locality diagnostics. They are not the final MTF/Timestamp evaluation metrics.
-
-#### `experiments/pilot_mtf.py`
-
-Evaluates fast MTF on a single `32 × 32 × 16` crop with BIP and BSQ traversal. Reports exact reconstruction, average MTF position, mean `log2(position + 1)`, and rank frequencies.
-
-#### `experiments/pilot_mtf_9crops.py`
-
-Compares fast MTF on nine fixed crops using BIP and BSQ and saves crop-level results to a CSV in `results/`. Each crop/traversal starts from the same fresh initial MTF list.
-
-#### `experiments/visualize_scene.py`
-
-Creates visualizations of a multispectral scene, including:
-
-- grayscale previews of the 16 channels
-- mean-channel visualization
-- pseudo-RGB preview
-- visualization of the 9 pilot crop locations
-
----
-
-## Python Setup
-
-The project currently uses Python with NumPy and Matplotlib.
-
-Install the required packages with:
+The project uses Python, NumPy, and Matplotlib. From the repository root:
 
 ```bash
 pip install numpy matplotlib
 ```
 
-A virtual environment is optional for now.
-
----
+Run experiment modules from the **repository root** with `python -m ...` so that imports from `src` resolve correctly.
 
 ## Dataset
 
-The multispectral files are NumPy arrays with shape:
+The current processed multispectral dataset is stored as NumPy arrays with shape **(1440, 2160, 16)** and dtype **`uint16`**. The 16 channels are derived from different illumination conditions and RGB camera responses; channel index proximity should not be assumed to represent adjacent narrow spectral bands.
+
+The input arrays are the reference for lossless reconstruction: every decoded sample must match the original processed `uint16` value exactly.
+
+Place `.npy` files in `data/`, for example:
 
 ```text
-(H, W, 16)
+data/scene21_position13_view01_ms.npy
 ```
 
-For the current published dataset:
+Do not commit the dataset or generated experiment outputs. Each collaborator must obtain the dataset separately.
 
-```text
-H = 1440
-W = 2160
-C = 16
-dtype = uint16
-```
+## Current Methods
 
-Example file:
+### Traversal
 
-```text
-scene01_position01_view01_ms.npy
-```
+For data arranged as `(H, W, C)`:
 
-Place `.npy` files inside:
+- **BIP (Band Interleaved by Pixel):** visit all channels for each pixel, then advance to the next pixel. Implemented using `data.reshape(-1)`.
+- **BSQ (Band Sequential):** visit all spatial samples in one channel before moving to the next. Implemented using `data.transpose(2, 0, 1).reshape(-1)`.
+- **3D locality-preserving traversal:** planned; not yet implemented.
 
-```text
-data/
-```
+### List-update transformation
 
-The `data/` folder and `.npy` files are ignored by Git and are not included in the repository.
+`src/list_update.py` contains a reference MTF encoder/decoder and a faster Fenwick-tree-based implementation. MTF uses an initial list ordered from `0` to `alphabet_size - 1`; emitted ranks are **zero-based**. The encoders/decoders have passed exact round-trip tests on synthetic sequences and multispectral crops.
 
-Each collaborator therefore needs to download or copy the dataset separately.
+**TIMESTAMP has not yet been implemented.** The current experiments do not constitute a comparison between online list-update algorithms.
 
----
+### Symbol representations and coding models
 
-## How to Run
+- **Direct16-Raw:** zero-order entropy of the original `uint16` symbols, without MTF.
+- **Direct16-MTF:** MTF on original `uint16` symbols (alphabet size 65,536), followed by rank-entropy estimation.
+- **RawBytes:** reversibly split each `uint16` into high and low bytes, then evaluate their zero-order entropies independently, without MTF.
+- **SplitBytes-MTF:** apply separate MTF transformations to the high- and low-byte streams (alphabet size 256 each).
+- **Hybrid:** apply MTF to the high-byte stream, while evaluating the untransformed low-byte stream.
 
-Run all commands from the repository root directory.
+“Raw” means **without the MTF transform**, not uncompressed storage. The byte-stream models estimate the sum of the costs of both streams per original `uint16` sample. They do not exploit high/low cross-stream dependencies.
 
-For example:
+### Evaluation metrics
 
-```bash
-cd multispectral-list-update
-```
+The initial pilots report rank statistics and two diagnostic logarithmic costs:
 
----
+$$
+C_1 = \frac{1}{N}\sum_{i=1}^{N}\log_2(r_i+1)
+$$
 
-## Run the Pilot Linearization Experiment
+$$
+C_2 = \frac{1}{N}\sum_{i=1}^{N}\log_2(r_i+2)
+$$
 
-From the repository root, run:
+Here, `r_i` is the zero-based MTF rank. These are **cost proxies**, not observed encoded bit rates or the classical full-cost list-update access model.
 
-```bash
-python -m experiments.pilot_linearization
-```
+The baseline comparisons use **zero-order empirical Shannon entropy**:
 
-The script currently evaluates fixed `32 × 32 × 16` crops using both BIP and BSQ.
+$$
+H_0 = -\sum_x p(x)\log_2 p(x)
+$$
 
-To test a different `.npy` file, open:
+This quantity uses symbol frequencies without conditioning on prior symbols. For MTF methods, entropy is measured on the **MTF rank stream**. The reported unit is **estimated bits per original `uint16` sample**; values exclude entropy-coder overhead, frequency tables, metadata, and channel permutations.
 
-```text
-experiments/pilot_linearization.py
-```
+## Reproducing the Current Experiments
 
-and change the input path, for example:
+All commands below run from the repository root.
 
-```python
-npy_path = Path("data/scene01_position01_view01_ms.npy")
-```
-
-Then run again:
+### Preliminary traversal and MTF tests
 
 ```bash
 python -m experiments.pilot_linearization
-```
-
----
-
-## Run the MTF Pilot Experiments
-
-From the repository root, run the single-crop experiment:
-
-```bash
 python -m experiments.pilot_mtf
-```
-
-Or run the nine-crop comparison:
-
-```bash
 python -m experiments.pilot_mtf_9crops
-```
-
-Both scripts currently use `scene19_position06_view01_ms.npy`; edit `npy_path` inside the corresponding script to select another file. The nine-crop script writes a scene-specific CSV under `results/`, which is ignored by Git.
-
-MTF ranks and their logarithmic cost are diagnostic measures, **not actual compressed bit rates**. Both scripts verify exact MTF decoding.
-
----
-
-## Visualize a Multispectral Scene
-
-### 1. Put the `.npy` file in the `data/` folder
-
-For example:
-
-```text
-data/scene01_position01_view01_ms.npy
-```
-
-### 2. Open
-
-```text
-experiments/visualize_scene.py
-```
-
-### 3. Change the input path
-
-For example:
-
-```python
-npy_path = Path("data/scene01_position01_view01_ms.npy")
-```
-
-### 4. Run from the repository root
-
-```bash
 python -m experiments.visualize_scene
 ```
 
-### 5. Check the generated figures
+These earlier pilots may use an input path configured inside each script. The MTF pilots check exact reconstruction and evaluate one or nine `32 × 32 × 16` crops; the nine-crop experiment writes a local CSV in `results/`.
 
-Generated images are saved in:
+### Representation and byte-splitting pilots
 
-```text
-results/
+```bash
+python -m experiments.test_representation
+python -m experiments.pilot_byte_mtf_9crops data/scene21_position13_view01_ms.npy
+python -m experiments.test_entropy
 ```
 
-The current visualization includes a pseudo-RGB preview using channels approximately corresponding to:
+`test_representation.py` verifies reversible high/low-byte splitting. `test_entropy.py` checks known entropy values. `pilot_byte_mtf_9crops.py` compares direct and split-byte MTF across nine crops and two traversals, including logarithmic-cost and entropy measurements; it writes a CSV under `results/`.
 
-```text
-(14, 7, 2)
+### Symbol statistics and channel ordering
+
+```bash
+python -m experiments.compare_crop_statistics data/scene21_position13_view01_ms.npy data/scene23_position06_view01_ms.npy
+python -m experiments.pilot_channel_order data/scene21_position13_view01_ms.npy
+python -m experiments.pilot_high_byte_order data/scene23_position06_view01_ms.npy
 ```
 
-This is only a convenient visualization and is **not a true RGB reconstruction**.
+`pilot_channel_order.py` compares original, fixed-seed random, and greedy direct-`uint16` exact-agreement permutations. `pilot_high_byte_order.py` uses **high-byte exact-value agreement** to construct a greedy channel permutation and compares raw, MTF, and hybrid byte-stream entropy estimates.
 
-The visualization script can also show the 9 fixed pilot crop locations used by `pilot_linearization.py`.
+The high-byte agreement score between channels `i` and `j` is the fraction of crop pixels whose high-byte values match exactly. The greedy heuristic starts with channel 0 and repeatedly selects the highest-agreement unused channel. This is **not** Pearson correlation or an optimization of the complete MTF cost.
 
----
+### Unified compression-baseline comparison
 
-## Current Linearizations
-
-### BIP — Band Interleaved by Pixel
-
-For data with shape:
-
-```text
-H × W × C
+```bash
+python -m experiments.compare_baselines data/scene03_position06_view01_ms.npy
+python -m experiments.compare_baselines data/scene13_position06_view01_ms.npy
+python -m experiments.compare_baselines data/scene14_position06_view01_ms.npy
+python -m experiments.compare_baselines data/scene21_position13_view01_ms.npy
+python -m experiments.compare_baselines data/scene23_position06_view01_ms.npy
 ```
 
-BIP visits all 16 channels of one spatial pixel before moving to the next pixel.
+`compare_baselines.py` evaluates the five coding models under **BIP original**, **BIP high-byte-agreement reordered**, and **BSQ original** on the same `32 × 32 × 16` center crop, with exact byte reconstruction and MTF round-trip checks. The best reported method is selected by its zero-order entropy estimate, not by measured file size.
 
-Conceptually:
+## Preliminary Findings — October 18, 2026
 
-```text
-pixel(0,0): c0, c1, ..., c15
-pixel(0,1): c0, c1, ..., c15
-...
-```
+The unified comparison covers **five scenes, one center crop per scene**. Each crop has `32 × 32 × 16 = 16,384` samples. The values below give the **lowest** estimated entropy among the five coding models for each traversal, in bits per original `uint16` sample (lower is better).
 
-Current implementation:
+| Scene | BIP original | BIP high-agreement | BSQ original | Best BSQ model |
+|:--|--:|--:|--:|:--|
+| 03 | 12.3458 | 12.1711 | **11.0163** | SplitBytes-MTF |
+| 13 | 8.0028 | 8.0028 | **6.3835** | SplitBytes-MTF |
+| 14 | 13.3297 | 13.3297 | **13.1035** | SplitBytes-MTF |
+| 21 | 7.3536 | 7.3536 | **6.8182** | Direct16-MTF |
+| 23 | 12.9590 | 12.9590 | **12.1401** | Hybrid |
 
-```python
-data.reshape(-1)
-```
+Current observations:
 
----
+1. **Traversal matters.** In all five tested center crops, the best BSQ configuration has lower estimated rank/source entropy than the best BIP configuration, including high-agreement-reordered BIP.
+2. **Representation matters.** The best BSQ method differs by scene. Neither byte splitting nor hybrid coding is uniformly optimal.
+3. **Channel ordering can help, but gains vary.** Greedy high-byte agreement improves several BIP MTF estimates, while changing the overall lowest-cost BIP model only for Scene03 in this small comparison.
+4. **The metric matters.** Logarithmic rank-cost improvements do not necessarily imply lower zero-order rank entropy. For Scene21, the nine-crop byte-splitting experiment showed increased entropy in all 18 BIP/BSQ crop configurations, despite some improvements in logarithmic-cost proxies.
 
-### BSQ — Band Sequential
+These are **exploratory observations**, not conclusions about actual full-image compressed size. Per-crop channel permutations were calculated from the evaluation data, and their transmission overhead was not counted. The best configuration is selected after examining the alternatives, so this table does not represent a single predetermined encoder applied unchanged to unseen scenes.
 
-BSQ visits the complete spatial image of one channel before moving to the next channel.
+See [`notes/preliminary_findings_2026-10-18.md`](notes/preliminary_findings_2026-10-18.md) for the longer experimental record, interpretations, and open questions.
 
-Conceptually:
+## Planned Work
 
-```text
-channel 0: all spatial pixels
-channel 1: all spatial pixels
-...
-channel 15: all spatial pixels
-```
-
-Current implementation:
-
-```python
-data.transpose(2, 0, 1).reshape(-1)
-```
-
----
-
-## Current Pilot Setup
-
-Each image is sampled using 9 fixed crop locations:
-
-```text
-top_left
-top_center
-top_right
-mid_left
-mid_center
-mid_right
-bottom_left
-bottom_center
-bottom_right
-```
-
-Each crop has size:
-
-```text
-32 × 32 × 16
-```
-
-so each linearized sequence contains:
-
-```text
-32 × 32 × 16 = 16,384 requests
-```
-
-These small crops are currently used for pilot analysis, debugging, and validating the sequence construction.
-
-They are **not intended to be the final evaluation size**. For the current nine-crop MTF experiment, each crop/traversal is encoded independently with a fresh initial list.
-
----
-
-## Current Symbol Representation
-
-The published multispectral data are stored as:
-
-```text
-uint16
-```
-
-At the moment, each `uint16` sample value is treated directly as one list item.
-
-This gives a possible symbol universe of:
-
-```text
-0 ... 65535
-```
-
-We are also considering reversible alternative representations, especially splitting each 16-bit value into:
-
-```text
-high byte + low byte
-```
-
-This remains lossless because the original `uint16` value can be reconstructed exactly from the two bytes.
-
-The high byte may have stronger locality, while the low byte may behave more like noise. This remains a hypothesis to test.
-
-This is currently an experimental extension and is not yet part of the main pipeline.
-
----
-
-## Current MTF Pilot Results and Limitations
-
-The project now includes a reference MTF implementation and a faster Fenwick-tree-based encoder/decoder. The fast implementation returns 0-based MTF positions and has passed exact reconstruction checks on synthetic sequences and real multispectral crops.
-
-Current pilot metrics include average rank, mean `log2(position + 1)`, and the fraction of ranks below selected thresholds. The logarithmic metric is a **cost proxy**, not a measured encoding bit rate.
-
-For `scene19_position06_view01_ms.npy`, BSQ had a lower mean `log2(position + 1)` than BIP in all nine tested `32 × 32 × 16` crops. All 18 BIP/BSQ MTF round trips reconstructed exactly.
-
-These observations are limited to this scene, crop size, initial-list setup, and direct `uint16` representation. Without an entropy-coding stage, we cannot yet claim that BSQ produces smaller compressed files.
-
----
-
-## Current Research Direction
-
-The main goal is to study how spatial-spectral ordering affects list-update behavior.
-
-The current comparison is centered on:
-
-```text
-BSQ
-BIP
-3D locality-preserving traversal
-```
-
-followed by:
-
-```text
-MTF
-Timestamp
-```
-
-The project now evaluates actual MTF positions in addition to repeat-within-window measurements. Further work will add Timestamp, alternative traversals and representations, entropy coding, and actual compressed-size evaluation.
-
----
-
-## Planned Next Steps
-
-- Implement Timestamp
-- Extend MTF rank and access-cost evaluation to more scenes
-- Add a 3D locality-preserving traversal
-- Compare traversal strategies across multiple scenes
-- Compare direct `uint16` results with reversible high-byte / low-byte splitting
-- Explore alternative bit-depth representations, distinguishing lossy changes from reversible ones
-- Evaluate larger crops and possibly full-image sequences where practical
-- Add a fixed entropy-coding stage
-- Compare final compressed size and bit rate
-- Measure runtime and memory usage
-- Verify exact reconstruction of the full compression/decompression pipeline
-
----
+- Implement and evaluate **TIMESTAMP** alongside MTF using a consistent list-update cost definition.
+- Confirm the course project's emphasis on list-update access cost versus compression performance.
+- Add an actual lossless entropy encoder and measure compressed bitstream size, including necessary overhead.
+- Test additional crops, scenes, and larger or full-image sequences.
+- Evaluate fixed channel permutations on held-out regions/scenes and account for permutation metadata.
+- Investigate a 3D locality-preserving traversal.
+- Measure runtime and memory; validate end-to-end exact reconstruction.
 
 ## Notes for Collaborators
 
-Please do **not** commit:
-
-```text
-data/
-*.npy
-results/*
-```
-
-The `.gitignore` file already excludes these files.
-
-Before running the project:
-
-1. Clone the repository.
-2. Put the required `.npy` files inside `data/`.
-3. Install NumPy and Matplotlib.
-4. Run scripts from the repository root using `python -m ...`.
-
-Example pilot command:
-
-```bash
-python -m experiments.pilot_linearization
-```
-
-Example MTF commands:
-
-```bash
-python -m experiments.pilot_mtf
-python -m experiments.pilot_mtf_9crops
-```
-
-Example visualization command:
-
-```bash
-python -m experiments.visualize_scene
-```
-
-If a script cannot find the `src` package, make sure you are running the command from the repository root rather than from inside the `experiments/` folder.
+- Do **not** commit `data/`, `.npy` files, or generated `results/` outputs.
+- Run scripts from the repository root using `python -m experiments.<module>`.
+- Treat results as preliminary until validated on larger data with an actual entropy-coding stage.
+- Record methodological changes and findings in `notes/` instead of overwriting earlier dated research notes.

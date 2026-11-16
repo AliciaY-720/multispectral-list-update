@@ -1,5 +1,5 @@
 """
-Compare four traversals of the same multispectral crops under the same MTF.
+Compare four traversals of the same multispectral crops under MTF and Timestamp.
 
 Research note
 -------------
@@ -15,14 +15,20 @@ Traversals (all exact bijections, verified on every crop):
                   a sequence of 16^3 Hilbert tiles, but the tiles are visited in
                   Hilbert order (identical to the partner's ordering)
 
+List-update algorithms:
+  MTF        src.list_update.mtf_encode_fast / mtf_decode_fast
+  Timestamp  src.timestamp.timestamp_encode / timestamp_decode (class definition)
+  Timestamp scans the list up to the requested position, so it is only run for
+  bit depths <= --ts-max-bits (default 10); 16-bit runs use MTF only.
+
 Controlled variables: same crops, same bit depth (right shift of the 16-bit
-data, i.e. the quantised image is the new ground truth), same MTF
-implementation (src.list_update.mtf_encode_fast), same initial list
-[0, 1, ..., 2^bits - 1], and the MTF list is never reset inside a crop.
+data, i.e. the quantised image is the new ground truth), same initial list
+[0, 1, ..., 2^bits - 1] for both algorithms, and the list is never reset inside
+a crop.
 
 Metrics per (crop, bit depth, traversal):
   raw_h0          zero-order entropy of the values themselves (order-free baseline)
-  mtf_h0          zero-order entropy of the MTF rank stream
+  rank_h0         zero-order entropy of the rank stream (MTF or Timestamp)
   c1              mean log2(rank + 1)
   change_rate     R / (N - 1), R = #{t : s[t] != s[t-1]}   (run lemma: rank 0 <=> no change)
   pred_change     a_y*p_y + a_x*p_x + a_c*p_c + a_jump*p_jump, where
@@ -35,13 +41,14 @@ Metrics per (crop, bit depth, traversal):
                   term is measured directly on the traversal's jump pairs.
   cost_on_change  mean log2(rank + 1) over ranks > 0
                   (c1 = (#nonzero ranks / N) * cost_on_change)
-  mtf_exact       MTF decode reproduces the sequence (skip with --no-verify)
+  exact           decoding the rank stream reproduces the sequence (skip with --no-verify)
 
 None of these numbers is a compressed file size; there is no entropy coder yet.
 
 Usage (from the repository root):
   python -m experiments.compare_traversals data/scene21_position13_view01_ms.npy \
-      data/scene12_position06_view01_ms.npy --crop-size 128 --depths 16 8
+      data/scene12_position06_view01_ms.npy --crop-size 128 --depths 16 8 \
+      --algorithms MTF Timestamp
 """
 
 from __future__ import annotations
@@ -58,6 +65,12 @@ from src.hilbert3d import (hilbert3d_delinearize, hilbert3d_global_delinearize,
                            neighbor_change_rates)
 from src.list_update import mtf_decode_fast, mtf_encode_fast
 from src.metrics import empirical_entropy
+from src.timestamp import timestamp_decode, timestamp_encode
+
+ALGORITHMS = {
+    "MTF": (mtf_encode_fast, mtf_decode_fast),
+    "Timestamp": (timestamp_encode, timestamp_decode),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -109,18 +122,19 @@ def crop_origins(H: int, W: int, size: int) -> list[tuple[str, int, int]]:
 # ---------------------------------------------------------------------------
 
 def measure(crop: np.ndarray, name: str, bits: int, rates: dict[str, float],
-            verify: bool) -> dict:
+            verify: bool, algorithm: str = "MTF") -> dict:
     lin, delin = TRAVERSALS[name]
     seq = lin(crop)
     assert np.array_equal(delin(seq, crop.shape), crop), f"{name} is not invertible"
 
+    encode, decode = ALGORITHMS[algorithm]
     t0 = time.perf_counter()
-    ranks = np.asarray(mtf_encode_fast(seq, 1 << bits), dtype=np.int64)
+    ranks = np.asarray(encode(seq, 1 << bits), dtype=np.int64)
     encode_s = time.perf_counter() - t0
 
     exact = None
     if verify:
-        exact = bool(np.array_equal(np.asarray(mtf_decode_fast(ranks, 1 << bits)), seq))
+        exact = bool(np.array_equal(np.asarray(decode(ranks, 1 << bits)), seq))
 
     cost = np.log2(ranks + 1.0)
     nonzero = ranks > 0
@@ -133,8 +147,9 @@ def measure(crop: np.ndarray, name: str, bits: int, rates: dict[str, float],
 
     return {
         "traversal": name,
+        "algorithm": algorithm,
         "raw_h0": empirical_entropy(seq),
-        "mtf_h0": empirical_entropy(ranks),
+        "rank_h0": empirical_entropy(ranks),
         "c1": float(cost.mean()),
         "change_rate": float(differs.mean()),
         "pred_change": pred,
@@ -143,7 +158,7 @@ def measure(crop: np.ndarray, name: str, bits: int, rates: dict[str, float],
         "a_y": mix["y"], "a_x": mix["x"], "a_c": mix["c"], "a_jump": mix["jump"],
         "unique": int(np.unique(seq).size),
         "encode_s": encode_s,
-        "mtf_exact": exact,
+        "exact": exact,
     }
 
 
@@ -158,7 +173,10 @@ def main() -> None:
                     help="spatial crop side, a multiple of 16 (default 128)")
     ap.add_argument("--depths", type=int, nargs="+", default=[16, 8])
     ap.add_argument("--crops", type=int, default=9, help="use the first K of the 9 crops")
-    ap.add_argument("--no-verify", action="store_true", help="skip MTF decode check")
+    ap.add_argument("--algorithms", nargs="+", default=["MTF"], choices=list(ALGORITHMS))
+    ap.add_argument("--ts-max-bits", type=int, default=10,
+                    help="run Timestamp only for bit depths <= this (default 10)")
+    ap.add_argument("--no-verify", action="store_true", help="skip the decode check")
     ap.add_argument("--out", default="results/compare_traversals.csv")
     args = ap.parse_args()
 
@@ -178,18 +196,21 @@ def main() -> None:
             for bits in args.depths:
                 crop = np.right_shift(raw, 16 - bits)
                 rates = neighbor_change_rates(crop)
-                for name in TRAVERSALS:
-                    r = measure(crop, name, bits, rates, verify=not args.no_verify)
-                    r.update(scene=scene, crop=label, bits=bits,
-                             p_y=rates["y"], p_x=rates["x"], p_c=rates["c"])
-                    rows.append(r)
+                for algorithm in args.algorithms:
+                    if algorithm == "Timestamp" and bits > args.ts_max_bits:
+                        continue
+                    for name in TRAVERSALS:
+                        r = measure(crop, name, bits, rates, not args.no_verify, algorithm)
+                        r.update(scene=scene, crop=label, bits=bits,
+                                 p_y=rates["y"], p_x=rates["x"], p_c=rates["c"])
+                        rows.append(r)
                 print(f"{scene} {label:>13} {bits:>2}-bit  done")
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
-    fields = ["scene", "crop", "bits", "traversal", "unique", "p_y", "p_x", "p_c",
+    fields = ["scene", "crop", "bits", "algorithm", "traversal", "unique", "p_y", "p_x", "p_c",
               "a_y", "a_x", "a_c", "a_jump", "change_rate", "pred_change",
-              "frac_nonzero", "cost_on_change", "c1", "raw_h0", "mtf_h0",
-              "encode_s", "mtf_exact"]
+              "frac_nonzero", "cost_on_change", "c1", "raw_h0", "rank_h0",
+              "encode_s", "exact"]
     with open(args.out, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
@@ -197,22 +218,26 @@ def main() -> None:
             w.writerow({k: (round(r[k], 5) if isinstance(r[k], float) else r[k]) for k in fields})
     print(f"\nWrote {len(rows)} rows to {args.out}")
 
-    # Summary: mean over crops for each (scene, bit depth, traversal).
+    # Summary: mean over crops for each (scene, bit depth, algorithm, traversal).
+    # `change` and `pred` depend only on the traversal, not on the algorithm.
     print("\nMeans over crops.  p_* : data change rates;  lower H0 / C1 / change = more locality")
     for scene in dict.fromkeys(r["scene"] for r in rows):
         for bits in args.depths:
             sel = [r for r in rows if r["scene"] == scene and r["bits"] == bits]
             p = {k: np.mean([r[k] for r in sel]) for k in ("p_y", "p_x", "p_c")}
             print(f"\n{scene}  {bits}-bit   p_y={p['p_y']:.3f}  p_x={p['p_x']:.3f}  p_c={p['p_c']:.3f}")
-            print(f"  {'traversal':15} {'change':>7} {'pred':>7} {'cost|chg':>8} "
-                  f"{'C1':>7} {'MTF H0':>7} {'raw H0':>7} {'exact':>6}")
-            for name in TRAVERSALS:
-                t = [r for r in sel if r["traversal"] == name]
-                m = lambda k: np.mean([r[k] for r in t])
-                ex = all(r["mtf_exact"] for r in t) if t[0]["mtf_exact"] is not None else "skip"
-                print(f"  {name:15} {m('change_rate'):7.3f} {m('pred_change'):7.3f} "
-                      f"{m('cost_on_change'):8.3f} {m('c1'):7.3f} {m('mtf_h0'):7.3f} "
-                      f"{m('raw_h0'):7.3f} {str(ex):>6}")
+            print(f"  {'algorithm':10} {'traversal':15} {'change':>7} {'pred':>7} {'cost|chg':>8} "
+                  f"{'C1':>7} {'rank H0':>7} {'raw H0':>7} {'exact':>6}")
+            for algorithm in args.algorithms:
+                for name in TRAVERSALS:
+                    t = [r for r in sel if r["traversal"] == name and r["algorithm"] == algorithm]
+                    if not t:
+                        continue
+                    m = lambda k: np.mean([r[k] for r in t])
+                    ex = all(r["exact"] for r in t) if t[0]["exact"] is not None else "skip"
+                    print(f"  {algorithm:10} {name:15} {m('change_rate'):7.3f} {m('pred_change'):7.3f} "
+                          f"{m('cost_on_change'):8.3f} {m('c1'):7.3f} {m('rank_h0'):7.3f} "
+                          f"{m('raw_h0'):7.3f} {str(ex):>6}")
 
 
 if __name__ == "__main__":

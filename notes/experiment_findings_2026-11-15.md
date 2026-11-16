@@ -22,7 +22,9 @@ Status labels used below:
    on 3 scenes × 9 crops × {16-bit, 8-bit} (Section 3).
 4. Measured directional exact-change rates on full images of all three datasets
    (Section 4).
-5. Reviewed Zhengwei's code (Section 6).
+5. Recovered the spectral information of our own 16 channels (Section 6).
+6. Implemented Timestamp as defined in class and compared it with MTF (Section 7).
+7. Reviewed Zhengwei's code (Section 8).
 
 ## 2. Verification of the Hilbert traversals [A]
 
@@ -183,9 +185,10 @@ Section 3.
 
 A physical reading: Pavia's ROSIS bands are narrow and densely spaced (commonly described
 as ≈ 4 nm apart; to be verified), CAVE has 31 bands at 10 nm over 400–700 nm, and our 16
-channels come from combinations of illuminations and RGB camera responses with broad,
-irregular, overlapping responses and different gains. Reflectance spectra are smooth, so
-the denser the sampling, the more often adjacent channels coincide exactly.
+channels are combinations of 7 light sources and the camera's RGB responses, with broad,
+irregular, overlapping responses and different gains (Section 6). Reflectance spectra are
+smooth, so the denser and narrower the sampling, the more often adjacent channels
+coincide exactly.
 
 **Limits of this claim.**
 - Three datasets are evidence, not a theorem.
@@ -197,7 +200,112 @@ the denser the sampling, the more often adjacent channels coincide exactly.
   traversal comparison on CAVE/Pavia at the same bit depth is still missing.
 - Bit depth and value range differ across datasets (Pavia ≈ 13 bits).
 
-## 6. Review of Zhengwei's code (`default-workspace`, Nov 15)
+## 6. Spectral information of our 16 channels [A]
+
+Recovered from the old computer of the ICCV 2025 project.
+
+**Files.**
+- 7 light-source spectra (narrow peaks at roughly 420, 445, 475, 505, 540, 590 and
+  650 nm; the 540 and 590 nm sources are broad and weak). The stored "original" curves
+  contain a linear ramp from 1 to 0 over 0–300 nm, which looks like a file-format
+  artefact; it lies outside the 380–730 nm interpolation range and does not affect the
+  interpolated curves.
+- `interpolated_results.npy`, shape (16, 36): the 16 channel response curves, read from
+  `c00.csv` … `c15.csv` and interpolated onto 380–730 nm in 10 nm steps. Each curve is
+  stored normalized to a maximum of ≈ 1.
+
+**How the channels arise.** Candidate channels are products of a light source spectrum
+and one of the camera's RGB sensitivities; 16 of them were selected. This explains why
+some curves are single-peaked and others are broad or multi-peaked.
+
+**Measured properties of the 16 curves.**
+
+| Channels | Peak wavelengths (nm) | Half-maximum width |
+|---|---|---|
+| C00–C11 | 400, 420, 450, 470, 510, 530, 550, 590, 640, 660, 690, 710 | 40–90 nm |
+| C12–C15 | 680, 520, 630, 530 (not ordered) | 200–320 nm |
+
+- C00–C11 progress from short to long wavelengths; neighbouring peaks are 20–50 nm
+  apart. C12–C15 are broadband, closer to RGB responses.
+- Cosine similarity of adjacent curves (C_i, C_{i+1}): 0.76–0.99, mean 0.91. This is
+  inflated by a common floor of ≈ 0.1–0.2 present in every curve.
+
+**Why similar shapes do not give equal values.** (i) Neighbouring channels integrate
+different parts of the spectrum (peaks 20–50 nm apart, versus ≈ 4 nm for Pavia);
+(ii) the curves above are normalized, but the real channels have different gains and
+exposures, so even proportional signals rarely coincide as integers. Hence high shape
+similarity (cosine 0.91) and high Pearson correlation coexist with p_c ≈ 0.98 at 8 bits.
+MTF rewards exact equality only.
+
+**Caveat.** The mapping between these 16 curves and the channel indices of the published
+`.npy` files has not been checked against the final image-generation code. Use the curves
+for qualitative statements (broad, overlapping, irregularly spaced), not for claims about a
+specific index.
+
+## 7. Timestamp versus MTF [A]
+
+**Implementation.** `src/timestamp.py`, following the class definition: on the first
+request x does not move; on a later request, x is inserted in front of the first item
+(from the head) that was requested 0 or 1 times since x's previous request; if there is
+none, x does not move. Constant-time test: y qualifies iff the time of y's second-to-last
+request is earlier than x's previous request. Initial list [0, …, 2^bits − 1], same as MTF.
+
+**Verification** (`python -m src.timestamp`): hand cases with list [A, B, C] —
+A,B,A,B → 0,1,0,1 (MTF: 0,1,1,1); A,B,B,A → 0,1,1,1 (MTF: 0,1,0,1);
+C,A,B,A,C → 2,0,1,0,2 (MTF: 2,1,2,1,2). Matches a literal transcription of the rule on
+300 random sequences, decodes exactly, and differs from MTF on some inputs.
+
+**Experiment.** Same 3 scenes × 9 crops of 128 × 128 × 16, 8-bit (right shift), same four
+traversals; output `results/compare_traversals_8bit_ts.csv`. Timestamp is only run at
+8 bits: it scans the list up to the requested position, which is too slow in pure Python
+for a 65,536-symbol alphabet. All 216 runs decode exactly.
+
+Means over 9 crops (rank H0 / C1; lower is better):
+
+| Scene | Traversal | MTF rank H0 | TS rank H0 | MTF C1 | TS C1 | MTF cost\|chg | TS cost\|chg |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 21 | BIP | 5.754 | **5.596** | 3.831 | **3.532** | 4.042 | 4.065 |
+| | BSQ | **4.444** | 4.630 | **2.348** | 2.502 | 3.502 | 3.488 |
+| | Hilbert-raster | **5.182** | 5.318 | **2.951** | 3.115 | 3.778 | 3.820 |
+| | Hilbert-global | **5.180** | 5.318 | **2.945** | 3.108 | 3.793 | 3.826 |
+| 12 | BIP | **4.038** | 4.805 | 3.916 | **3.575** | 3.938 | 3.718 |
+| | BSQ | **2.100** | 2.406 | **0.828** | 1.012 | 2.344 | 2.361 |
+| | Hilbert-raster | **3.154** | 3.677 | **1.348** | 1.764 | 2.354 | 2.339 |
+| | Hilbert-global | **3.144** | 3.659 | **1.342** | 1.747 | 2.357 | 2.337 |
+| 23 | BIP | 5.585 | **5.578** | 3.830 | **3.498** | 3.924 | 3.660 |
+| | BSQ | **3.734** | 4.115 | **1.719** | 2.000 | 2.936 | 3.019 |
+| | Hilbert-raster | **4.665** | 5.010 | **2.409** | 2.729 | 3.225 | 3.285 |
+| | Hilbert-global | **4.658** | 4.996 | **2.400** | 2.714 | 3.241 | 3.286 |
+
+(`change` and `pred` depend only on the traversal and are identical to Section 3.)
+
+**Observations.**
+1. **[A] The traversal ranking BSQ < Hilbert < BIP holds for Timestamp as well,** on every
+   scene, in both rank H0 and C1. The traversal effect is not specific to MTF.
+2. **[A] Where the traversal creates runs (BSQ, Hilbert), MTF beats Timestamp** in both
+   rank H0 and C1 on every scene.
+3. **[A/C] The difference is in how runs are paid for.** For BSQ the change rate is
+   identical for both algorithms and cost|chg is almost the same (scene 12: 2.344 vs.
+   2.361), yet Timestamp's C1 is higher. Since C1 = (fraction of nonzero ranks) ×
+   cost|chg, Timestamp produces more nonzero ranks than there are changes. Within a run
+   of equal values, MTF gives rank 0 from the second element on (run lemma); Timestamp
+   may not have moved the element to the head yet, so the second element can cost again.
+   The run lemma holds for MTF, not for Timestamp.
+4. **[A/C] Where there are almost no runs (BIP), Timestamp has the lower C1 on every
+   scene** (e.g. 3.575 vs. 3.916 on scene 12). A plausible reading: MTF pulls every
+   requested value to the head and pushes useful values back, while Timestamp moves more
+   conservatively. In rank H0 the comparison on BIP is mixed (Timestamp slightly better on
+   scenes 21 and 23, clearly worse on scene 12).
+5. **[A] Metric sensitivity again:** on BIP, C1 and rank H0 disagree about which algorithm
+   is better (scene 12). Both should be reported, with their meaning: C1 is the
+   logarithmic access cost of the theory (Kamali & López-Ortiz 2014); rank H0 is closer
+   to the size after entropy coding.
+
+**[C] One-sentence summary.** The traversal decides how much locality there is; the
+list-update algorithm decides how well it is used — MTF uses runs fully, Timestamp can
+pay twice per run, so MTF wins whenever the traversal creates runs (on these data).
+
+## 8. Review of Zhengwei's code (`default-workspace`, Nov 15)
 
 Useful and verified: full-image Numba pipeline; 3D Hilbert (global) — identical to mine;
 CAVE and Pavia results; Transpose encoder; dashboard; the observation that a per-band
@@ -206,12 +314,8 @@ entropy baseline is ≈ 3.5% better than the global one.
 Issues to fix or state correctly before presenting:
 1. **Timestamp.** The first version called `mtf_encode`; the updated version orders
    symbols by last-access time, which is MTF again (outputs are identical on every test).
-   Class definition: on a repeated request, move x in front of the first item that was
-   requested at most once since x's previous request; no move on the first request.
-   Hand check with list [A, B, C] and requests A, B, A, B: MTF ranks 0, 1, 1, 1;
-   Timestamp ranks 0, 1, 0, 1. A verified reference implementation exists
-   (`timestamp_reference.py`, encode/decode, matches a literal transcription of the rule
-   on 300 random sequences, differs from MTF on some of them).
+   A Timestamp following the class definition is now in `src/timestamp.py` (Section 7);
+   it can replace hers, or serve as the reference for checking her next version.
 2. **"Compression ratio"** is 16 / H0 (`compressed_bytes = N·H0/8`): an entropy estimate.
    To be labelled "entropy-estimated ratio"; no entropy coder yet.
 3. **"Lossless"** checks MTF decoding of the first 2 M symbols only; Transpose and MTFE
@@ -225,14 +329,13 @@ Issues to fix or state correctly before presenting:
    BSQ + MTF on our dataset (≈ 1.168). On our dataset MTF does not yet beat a per-band
    entropy baseline; this should be stated in the presentation.
 
-## 7. Next steps
+## 9. Next steps
 
 Before the presentation (Nov 16, then code freeze):
-- Add the Timestamp reference to `src/` and run it on the 8-bit crops (≈ 2 s per crop;
-  at 16 bits the O(position) scan is too slow in pure Python).
 - Reproduce one of Zhengwei's full-image rows (scene01) on this machine.
-- Figures for slides: the directional-rate table (Section 4) and one traversal
-  comparison chart (Section 3).
+- Figures for slides: the directional-rate table (Section 4), one traversal comparison
+  chart (Section 3), the 16 channel curves (Section 6), and MTF vs. Timestamp (Section 7).
+- Tell Zhengwei about `src/timestamp.py`.
 
 After the presentation:
 - Real entropy coder (canonical Huffman or arithmetic) with headers; full roundtrip.
@@ -241,3 +344,5 @@ After the presentation:
 - Measure the second-order part (reuse-distance distribution) to explain the native
   bit-depth results.
 - Optional: tile ordering that joins the exit of one tile to the entry of the next.
+- Faster Timestamp (e.g. Numba) to run it at 16 bits and on full images.
+- Verify the channel-index mapping of the spectral curves; Pavia band spacing.

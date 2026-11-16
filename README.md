@@ -133,8 +133,9 @@ $$
 
 - `p_y`, `p_x`, `p_c` — fraction of grid-adjacent pairs along each axis whose values differ. These depend only on the data.
 - `change` — fraction of adjacent requests that differ. For MTF, rank 0 occurs exactly when a request repeats the previous one.
-- `pred` — `a_y·p_y + a_x·p_x + a_c·p_c + a_jump·p_jump`, where `a_*` is the traversal's fraction of steps along each axis. A first-order prediction of `change` from the data's directional rates.
-- `cost|chg` — mean `log2(r + 1)` over nonzero ranks, so that `C1 = (fraction of nonzero ranks) × cost|chg`.
+- `pred` — `a_y·p_y + a_x·p_x + a_c·p_c + a_jump·p_jump`, where `a_*` is the traversal's fraction of steps along each axis and `p_jump` is measured at the traversal's own non-unit steps. A first-order approximation of `change`, not an identity.
+- `nonzero` — fraction of nonzero ranks. Equal to `change` for MTF; can be larger for TIMESTAMP, which may give a nonzero rank to a repeated value.
+- `cost|nz` (`cost_given_nonzero`) — mean `log2(r + 1)` over nonzero ranks, so that `C1 = nonzero × cost|nz`. For MTF this is also the mean cost per change; for TIMESTAMP it is not.
 
 ## Reproducing the Current Experiments
 
@@ -180,10 +181,10 @@ Some earlier pilots use an input path configured inside the script and evaluate 
 Details and full tables: [`notes/experiment_findings_2026-11-15.md`](notes/experiment_findings_2026-11-15.md).
 
 1. **Traversal ranking.** On 3 scenes × 9 crops of our dataset, at 16 and 8 bits, **BSQ < Hilbert < BIP** in change rate, `C1` and rank entropy, for both MTF and TIMESTAMP. The ranking follows each traversal's fraction of steps along the spectral axis (≈ 0, ≈ 1/3, 15/16).
-2. **First-order prediction.** `pred`, computed only from the data's directional exact-change rates and the traversal's step mix, matches the measured change rate within 0.008 in every case.
-3. **Tile order barely matters.** Hilbert-raster and Hilbert-global differ by at most 0.03 bits in rank entropy.
+2. **First-order directional model.** `pred`, computed from the data's directional exact-change rates, the traversal's step mix, and the change rate at its jumps, approximates the measured change rate closely: within 0.008 on scene averages; per crop, mean absolute error ≈ 0.0013, maximum ≈ 0.013.
+3. **The two Hilbert layouts are close on average.** Scene averages of rank entropy differ by at most 0.03 bits (individual crops up to ≈ 0.14 bits at 16 bits). Because the variants differ in both tile order and in-tile orientation, this does not isolate the effect of tile order.
 4. **Spectral exact equality explains the cross-dataset results.** At 8 bits (global scaling), `p_c` relative to `p_y`, `p_x` is much worse on our dataset (0.979 vs. ≈ 0.60), similar on CAVE (0.661 vs. ≈ 0.70), and much better on Pavia (0.597 vs. ≈ 0.89). In collaborator full-image results (native bit depth, not yet reproduced here), BSQ wins on our dataset and 3D Hilbert wins on CAVE and Pavia. Three datasets are evidence, not a theorem; at native bit depth the first-order differences are small and the second-order structure has not been measured yet.
-5. **MTF vs. TIMESTAMP.** Where the traversal creates runs (BSQ, Hilbert), MTF has lower `C1` and rank entropy on every scene: MTF gives rank 0 from the second element of a run, while TIMESTAMP may pay again. Where runs are rare (BIP), TIMESTAMP has the lower `C1` on every scene; the rank-entropy comparison there is mixed.
+5. **MTF vs. TIMESTAMP.** Where the traversal creates runs (BSQ, Hilbert), MTF has lower `C1` and rank entropy on every scene: MTF gives rank 0 from the second element of a run, while TIMESTAMP may pay again (scene 12, BSQ: 31.3% of requests are changes, but 37.8% of TIMESTAMP ranks are nonzero). Where runs are rare (BIP), TIMESTAMP has the lower `C1` on every scene; the rank-entropy comparison there is mixed.
 6. **Baseline.** At 16 bits, MTF rank entropy exceeds raw entropy for BIP and both Hilbert variants; only BSQ is below it. A per-band entropy baseline has not been implemented yet and may be stronger than BSQ + MTF on our dataset.
 
 ## Preliminary Findings — October 18, 2026

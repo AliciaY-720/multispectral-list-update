@@ -69,13 +69,23 @@ was exact for all 216 runs.
 
 **Metrics.** `change` = R / (N − 1), the fraction of adjacent requests that differ
 (rank 0 ⇔ no change, so this is the first-order quantity of the run lemma).
-`pred` = a_y·p_y + a_x·p_x + a_c·p_c + a_jump·p_jump, where p_* are data-only change
-rates (Section 4) and a_* the traversal's step mix. `cost|chg` = mean log2(rank + 1)
-over nonzero ranks. C1 = mean log2(rank + 1). None of these is a compressed file size.
+`pred` = a_y·p_y + a_x·p_x + a_c·p_c + a_jump·p_jump, where p_y, p_x, p_c are
+data-only change rates (Section 4), a_* the traversal's step mix, and p_jump the change
+rate measured at the traversal's own non-unit steps (so `pred` is not purely data-based;
+this matters for BIP, where 1 step in 16 is a jump from the last channel of one pixel to
+the first channel of the next). `cost|nz` (`cost_given_nonzero`) = mean log2(rank + 1)
+over nonzero ranks, so C1 = (fraction of nonzero ranks) × cost|nz. For MTF a rank is
+nonzero exactly when the value changes, so cost|nz is also the mean cost per change; for
+Timestamp it is not (Section 7). C1 = mean log2(rank + 1). None of these is a compressed
+file size.
+
+*Correction (Nov 15, evening): this column was first called `cost|chg` /
+`cost_on_change`; renamed because it is conditioned on a nonzero rank, not on a change.
+The values in the tables are unchanged.*
 
 ### 8-bit (means over 9 crops)
 
-| Scene | p_y / p_x / p_c | Traversal | change | pred | cost\|chg | C1 | MTF H0 | raw H0 |
+| Scene | p_y / p_x / p_c | Traversal | change | pred | cost\|nz | C1 | MTF H0 | raw H0 |
 |---|---|---|---:|---:|---:|---:|---:|---:|
 | 21 | 0.664 / 0.634 / 0.945 | BIP | 0.938 | 0.938 | 4.042 | 3.831 | 5.754 | 5.463 |
 | | | BSQ | **0.635** | 0.635 | **3.502** | **2.348** | **4.444** | |
@@ -92,7 +102,7 @@ over nonzero ranks. C1 = mean log2(rank + 1). None of these is a compressed file
 
 ### 16-bit (means over 9 crops)
 
-| Scene | p_y / p_x / p_c | Traversal | change | cost\|chg | C1 | MTF H0 | raw H0 |
+| Scene | p_y / p_x / p_c | Traversal | change | cost\|nz | C1 | MTF H0 | raw H0 |
 |---|---|---|---:|---:|---:|---:|---:|
 | 21 | 0.937 / 0.935 / 0.984 | BIP | 0.985 | 9.678 | 9.532 | 11.804 | 11.207 |
 | | | BSQ | **0.935** | **9.116** | **8.401** | **11.058** | |
@@ -109,18 +119,23 @@ over nonzero ranks. C1 = mean log2(rank + 1). None of these is a compressed file
 
 ### Observations
 
-1. **[A] The first-order prediction is accurate.** `pred` (computed only from the data's
-   three directional change rates and the traversal's step mix) matches the measured
-   change rate within 0.008 in every case.
+1. **[A] The first-order directional model is a close approximation.** On scene averages
+   `pred` is within 0.008 of the measured change rate; over individual crops (MTF runs)
+   the mean absolute error is ≈ 0.0013 and the maximum ≈ 0.013. It is an approximation,
+   not an identity: the adjacent pairs a traversal visits are not a uniform sample of all
+   pairs along an axis, and the jump term is measured on the traversal itself.
 2. **[A] Ranking BSQ < Hilbert < BIP** (lower is better for change, C1 and MTF H0) holds
    in every scene at both bit depths. It follows the fraction of steps taken along the
    spectral axis: ≈ 0 for BSQ, ≈ 1/3 for Hilbert, 15/16 for BIP.
-3. **[A] Tile order barely matters.** Hilbert-raster and Hilbert-global differ by at most
-   0.03 bits in MTF H0. Inter-tile jumps are ≈ 1 in 4096 steps, and the MTF list is not
-   reset between tiles.
-4. **[A/C] At 8 bits, BSQ's advantage is mostly first-order.** On scene 12, cost|chg is
-   2.344 (BSQ) vs. 2.354 (Hilbert): when a change happens it costs about the same; BSQ
-   wins by having fewer changes (0.313 vs. 0.539). At 16 bits cost|chg differs more, but
+3. **[A] The two Hilbert layouts give similar results on average.** Scene averages of MTF
+   H0 differ by at most 0.03 bits; individual crops differ by up to ≈ 0.04 bits at 8 bits
+   and ≈ 0.14 bits at 16 bits. The two variants differ in both tile order and the
+   orientation of the curve inside each tile (Section 2), so this experiment does **not**
+   isolate the effect of tile order; that would need a fixed in-tile orientation with only
+   the tile order changed.
+4. **[A/C] At 8 bits, BSQ's advantage is mostly first-order.** On scene 12 (MTF), cost|nz
+   is 2.344 (BSQ) vs. 2.354 (Hilbert): when a change happens it costs about the same; BSQ
+   wins by having fewer changes (0.313 vs. 0.539). At 16 bits cost|nz differs more, but
    with a 65,536-symbol alphabet and 262,144 samples per crop the first occurrences
    (cold start) are mixed in; not interpreted yet.
 5. **[A] At 16 bits, MTF H0 exceeds raw H0** for BIP and both Hilbert variants on all
@@ -262,7 +277,7 @@ for a 65,536-symbol alphabet. All 216 runs decode exactly.
 
 Means over 9 crops (rank H0 / C1; lower is better):
 
-| Scene | Traversal | MTF rank H0 | TS rank H0 | MTF C1 | TS C1 | MTF cost\|chg | TS cost\|chg |
+| Scene | Traversal | MTF rank H0 | TS rank H0 | MTF C1 | TS C1 | MTF cost\|nz | TS cost\|nz |
 |---|---|---:|---:|---:|---:|---:|---:|
 | 21 | BIP | 5.754 | **5.596** | 3.831 | **3.532** | 4.042 | 4.065 |
 | | BSQ | **4.444** | 4.630 | **2.348** | 2.502 | 3.502 | 3.488 |
@@ -285,9 +300,11 @@ Means over 9 crops (rank H0 / C1; lower is better):
 2. **[A] Where the traversal creates runs (BSQ, Hilbert), MTF beats Timestamp** in both
    rank H0 and C1 on every scene.
 3. **[A/C] The difference is in how runs are paid for.** For BSQ the change rate is
-   identical for both algorithms and cost|chg is almost the same (scene 12: 2.344 vs.
-   2.361), yet Timestamp's C1 is higher. Since C1 = (fraction of nonzero ranks) ×
-   cost|chg, Timestamp produces more nonzero ranks than there are changes. Within a run
+   identical for both algorithms (it depends only on the traversal) and cost|nz is almost
+   the same (scene 12: 2.344 vs. 2.361), yet Timestamp's C1 is higher. Since C1 =
+   (fraction of nonzero ranks) × cost|nz, Timestamp produces more nonzero ranks than there
+   are changes: on scene 12 BSQ, 31.3% of requests are changes, but 37.8% of Timestamp
+   ranks are nonzero (for MTF both are 31.3%). Within a run
    of equal values, MTF gives rank 0 from the second element on (run lemma); Timestamp
    may not have moved the element to the head yet, so the second element can cost again.
    The run lemma holds for MTF, not for Timestamp.

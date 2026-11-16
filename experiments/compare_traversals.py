@@ -32,15 +32,21 @@ Metrics per (crop, bit depth, traversal):
   c1              mean log2(rank + 1)
   change_rate     R / (N - 1), R = #{t : s[t] != s[t-1]}   (run lemma: rank 0 <=> no change)
   pred_change     a_y*p_y + a_x*p_x + a_c*p_c + a_jump*p_jump, where
-                    p_* = fraction of grid-adjacent pairs along an axis that differ
-                          (a property of the DATA only), and
+                    p_y, p_x, p_c = fraction of grid-adjacent pairs along an axis
+                          that differ (a property of the DATA only),
                     a_* = fraction of steps the traversal takes along that axis
-                          (a property of the TRAVERSAL only)
-                  For unit steps this is an exact decomposition of R if the
-                  traversal visits each adjacent pair in proportion; the jump
-                  term is measured directly on the traversal's jump pairs.
-  cost_on_change  mean log2(rank + 1) over ranks > 0
-                  (c1 = (#nonzero ranks / N) * cost_on_change)
+                          (a property of the TRAVERSAL only), and
+                    p_jump = fraction of differing pairs at the traversal's
+                          non-unit steps (measured on the traversal itself).
+                  An approximation, not an identity: the adjacent pairs a
+                  traversal visits are not a uniform sample of all pairs along
+                  an axis.
+  cost_given_nonzero  mean log2(rank + 1) over ranks > 0, so that
+                  c1 = frac_nonzero * cost_given_nonzero.
+                  For MTF, rank > 0 exactly when the value changes, so this is
+                  also the mean cost per change. For Timestamp it is NOT: a
+                  repeated value can still have a nonzero rank, so
+                  frac_nonzero can exceed change_rate.
   exact           decoding the rank stream reproduces the sequence (skip with --no-verify)
 
 None of these numbers is a compressed file size; there is no entropy coder yet.
@@ -153,7 +159,7 @@ def measure(crop: np.ndarray, name: str, bits: int, rates: dict[str, float],
         "c1": float(cost.mean()),
         "change_rate": float(differs.mean()),
         "pred_change": pred,
-        "cost_on_change": float(cost[nonzero].mean()) if nonzero.any() else 0.0,
+        "cost_given_nonzero": float(cost[nonzero].mean()) if nonzero.any() else 0.0,
         "frac_nonzero": float(nonzero.mean()),
         "a_y": mix["y"], "a_x": mix["x"], "a_c": mix["c"], "a_jump": mix["jump"],
         "unique": int(np.unique(seq).size),
@@ -209,7 +215,7 @@ def main() -> None:
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     fields = ["scene", "crop", "bits", "algorithm", "traversal", "unique", "p_y", "p_x", "p_c",
               "a_y", "a_x", "a_c", "a_jump", "change_rate", "pred_change",
-              "frac_nonzero", "cost_on_change", "c1", "raw_h0", "rank_h0",
+              "frac_nonzero", "cost_given_nonzero", "c1", "raw_h0", "rank_h0",
               "encode_s", "exact"]
     with open(args.out, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
@@ -226,7 +232,7 @@ def main() -> None:
             sel = [r for r in rows if r["scene"] == scene and r["bits"] == bits]
             p = {k: np.mean([r[k] for r in sel]) for k in ("p_y", "p_x", "p_c")}
             print(f"\n{scene}  {bits}-bit   p_y={p['p_y']:.3f}  p_x={p['p_x']:.3f}  p_c={p['p_c']:.3f}")
-            print(f"  {'algorithm':10} {'traversal':15} {'change':>7} {'pred':>7} {'cost|chg':>8} "
+            print(f"  {'algorithm':10} {'traversal':15} {'change':>7} {'pred':>7} {'nonzero':>7} {'cost|nz':>8} "
                   f"{'C1':>7} {'rank H0':>7} {'raw H0':>7} {'exact':>6}")
             for algorithm in args.algorithms:
                 for name in TRAVERSALS:
@@ -236,7 +242,7 @@ def main() -> None:
                     m = lambda k: np.mean([r[k] for r in t])
                     ex = all(r["exact"] for r in t) if t[0]["exact"] is not None else "skip"
                     print(f"  {algorithm:10} {name:15} {m('change_rate'):7.3f} {m('pred_change'):7.3f} "
-                          f"{m('cost_on_change'):8.3f} {m('c1'):7.3f} {m('rank_h0'):7.3f} "
+                          f"{m('frac_nonzero'):7.3f} {m('cost_given_nonzero'):8.3f} {m('c1'):7.3f} {m('rank_h0'):7.3f} "
                           f"{m('raw_h0'):7.3f} {str(ex):>6}")
 
 

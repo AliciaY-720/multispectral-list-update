@@ -1,5 +1,7 @@
 data/
 *.npy
+# Small calibration arrays are versioned (not dataset files)
+!assets/**/*.npy
 __pycache__/
 .vscode/
 results/*

@@ -1,4 +1,8 @@
-"""Run with python -m unittest -v test_entropy_coding."""
+"""Unit tests for src/entropy_coding.py (empty, constant, boundary, random and run-heavy
+sequences over the full 16-bit alphabet). Run from the repository root:
+
+    python -m unittest -v experiments.test_entropy_coding
+"""
 import unittest
 import numpy as np
 from src.entropy_coding import encode, decode, compressed_size

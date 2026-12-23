@@ -60,8 +60,9 @@ notes in `notes/`.
 
 Zhengwei Li's earlier pipeline is in `exploration/zhengwei/`: a first version of the experiments
 on 10 cubes, with its own report (`REPORT.md`) and an interactive dashboard. Its numbers come
-from that earlier setup and are not used in the final report. `src/mtf_core.py` and
-`experiments/test_timestamp.py` come from her work.
+from that earlier setup and are not used in the final report. Her repository is
+https://github.com/iiamone/code. `src/mtf_core.py` and `experiments/test_timestamp.py` come
+from her work.
 
 How the final experiments were run, and how they differ from the exploration, is summarised in
 [`notes/final_experiments_2026-12-22.md`](notes/final_experiments_2026-12-22.md).

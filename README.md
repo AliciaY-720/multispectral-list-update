@@ -85,10 +85,10 @@ arrays in `data/`.
 
 | Image | Source | File used |
 |---|---|---|
-| 28 scenes, 1440 × 2160 × 16 | Tedla et al., ICCV 2025 | `data/sceneXX_positionYY_view01_ms.npy` |
-| CAVE glass_tiles, 512 × 512 × 31 | Yasuma et al., TIP 2010 | `data/glass_tiles_ms.npy` |
-| Pavia University, 610 × 340 × 103 | UPV/EHU Hyperspectral Remote Sensing Scenes | `data/pavia_university.npy` |
-| Forest, Suburban, Urban (251 bands kept, 400–900 nm) | UT-HSI-301 (Dao et al., ISPRS 2021) | `data/{forest,suburban,urban}_uint16.npy` |
+| 28 scenes, 1440 × 2160 × 16 | Tedla et al., ICCV 2025 ([project page](https://ms-demosaic.github.io/)) | `data/sceneXX_positionYY_view01_ms.npy` |
+| CAVE glass_tiles, 512 × 512 × 31 | Yasuma et al., TIP 2010 ([CAVE database](https://cave.cs.columbia.edu/repository/Multispectral)) | `data/glass_tiles_ms.npy` |
+| Pavia University, 610 × 340 × 103 | [UPV/EHU Hyperspectral Remote Sensing Scenes](https://www.ehu.eus/ccwintco/index.php/Hyperspectral_Remote_Sensing_Scenes) (returned 403 in Dec 2026; a copy of `PaviaU.mat` identical to the one used here is in [qianngli/ASPS_MN](https://github.com/qianngli/ASPS_MN/blob/master/PaviaU.mat)) | `data/pavia_university.npy` |
+| Forest, Suburban, Urban (251 bands kept, 400–900 nm) | Dao et al., ISPRS 2021 ([UT-HSI-301](https://yuhonghelab.com/ut-hsi-301.html)) | `data/{forest,suburban,urban}_uint16.npy` |
 
 CAVE is distributed as one 16-bit PNG per band and Pavia University as `PaviaU.mat`:
 
